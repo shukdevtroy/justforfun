@@ -1,0 +1,44 @@
+name: GitKit repository notifications
+on:
+  push:
+  pull_request:
+    types: [opened, closed, reopened, synchronize, ready_for_review]
+  issues:
+    types: [opened, edited, closed, reopened, assigned]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send notification
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          ACTION: ${{ github.event.action || '' }}
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.actor }}
+          REF: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          TITLE: ${{ github.event.issue.title || github.event.pull_request.title || '' }}
+          URL: ${{ github.event.issue.html_url || github.event.pull_request.html_url || github.event.compare || github.server_url }}
+          TELEGRAM_TOKEN: ${{ secrets.GITKIT_TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT: ${{ secrets.GITKIT_TELEGRAM_CHAT_ID }}
+          SLACK_WEBHOOK: ${{ secrets.GITKIT_SLACK_WEBHOOK }}
+          DESTINATION: telegram
+        run: |
+          python - <<'PY'
+          import json, os, urllib.request
+          e=os.environ
+          labels={'push':'Push','pull_request':'Pull request','issues':'Issue','issue_comment':'Issue comment'}
+          text='GitHub '+labels.get(e['EVENT_NAME'],e['EVENT_NAME'])+'\nRepository: '+e['REPO']+'\nBy: '+e['ACTOR']+'\nAction: '+(e['ACTION'] or 'updated')+'\nBranch: '+e['REF']+'\n'+e['TITLE']+'\n'+e['URL']
+          if e['DESTINATION']=='telegram':
+            url='https://api.telegram.org/bot'+e['TELEGRAM_TOKEN']+'/sendMessage'
+            data={'chat_id':e['TELEGRAM_CHAT'],'text':text}
+          else:
+            url=e['SLACK_WEBHOOK']; data={'text':text}
+          req=urllib.request.Request(url, data=json.dumps(data).encode(), headers={'Content-Type':'application/json'})
+          urllib.request.urlopen(req, timeout=15).read()
+          PY
